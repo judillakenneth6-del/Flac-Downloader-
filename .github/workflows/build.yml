@@ -20,13 +20,43 @@ concurrency:
 
 jobs:
   build:
-    name: Test and build FLAC
+    name: Test and Build FLAC
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
-      - name: Check out source
+      - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Locate Gradle project
+        shell: bash
+        run: |
+          echo "Searching repository for Gradle settings..."
+
+          SETTINGS_FILE=$(find . \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -not -path '*/.gradle/*' \
+            -print -quit)
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: No Gradle settings file found."
+            echo "Repository contents:"
+            find . -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          PROJECT_DIR="${PROJECT_DIR#./}"
+
+          if [ "$PROJECT_DIR" = "" ]; then
+            PROJECT_DIR="."
+          fi
+
+          echo "Gradle project found at: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project files:"
+          ls -la "$PROJECT_DIR"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -47,16 +77,27 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Verify Gradle project
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          echo "Current directory:"
+          pwd
+          echo "Gradle files:"
+          ls -la
+          gradle --version
+
       - name: Run unit tests
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle --no-daemon testDebugUnitTest
 
       - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle --no-daemon assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: FLAC-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
